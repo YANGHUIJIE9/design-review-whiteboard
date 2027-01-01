@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>设计修改白板（多页父子关联 · 无损单文件版）</title>
+  <link rel="stylesheet" href="styles.css?v=21" />
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <header class="topbar">
+      <div class="topbar-left">
+        <button id="btnTogglePages" class="icon-btn" title="展开 / 收起左侧页面预览栏">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/>
+          </svg>
+        </button>
+        <div class="project-meta">
+          <input id="projectTitle" class="project-title-input" type="text" value="未命名设计修改单" placeholder="输入项目名称" />
+          <div class="project-sub">
+            <input id="projectDate" class="meta-chip-input" type="date" />
+            <span id="saveIndicator" class="save-badge">已就绪</span>
+            <button id="ocrIndicator" class="ocr-badge ocr-off" type="button" title="点击重新检测本地 OCR 服务（需保持 启动白板_含图片选字.bat 窗口开启）">OCR 未连接</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="topbar-center">
+        <button id="btnAddPage" class="btn btn-page" title="添加待修改的主图或 PDF（会新增左侧页面 P1/P2/P3…）">+ 新建主图页</button>
+        <button id="btnInsertRef" class="btn btn-insert" title="在当前页面白板内插入参考图/配图（归属当前页，不新增页面）">+ 插入参考/配图</button>
+
+        <div class="tool-divider"></div>
+
+        <div class="tool-group" role="toolbar" aria-label="白板工具">
+          <button class="tool-btn active" data-tool="select" title="选择 / 移动 / 缩放 (V)">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 3l14 9-7 1.5L9 21z"/></svg>
+            <span>选择</span>
+          </button>
+          <button class="tool-btn" data-tool="textsel" title="选字模式：直接拖选 PDF 或已识别图片的文字 (S)">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 4h12M12 4v16M8 20h8M4 12h3M17 12h3"/></svg>
+            <span>选字</span>
+          </button>
+          <button class="tool-btn" data-tool="rect" title="框选区域 (R)">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="5" width="16" height="14" rx="2"/></svg>
+            <span>框选</span>
+          </button>
+          <button class="tool-btn" data-tool="arrow" title="箭头连线 (A)">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 19L19 5M11 5h8v8"/></svg>
+            <span>箭头</span>
+          </button>
+          <button class="tool-btn" data-tool="pin" title="实心小圆点标记 (P)">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2.2" fill="currentColor"/></svg>
+            <span>圆点</span>
+          </button>
+          <button class="tool-btn" data-tool="text" title="在白板放置提示标签 (T)">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v6" stroke-linecap="round"/><circle cx="12" cy="16.5" r="1" fill="currentColor" stroke="none"/></svg>
+            <span>提示</span>
+          </button>
+          <button class="tool-btn" data-tool="eyedropper" title="吸取图片颜色 (I)">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 3l2 2-3.5 3.5-2-2L19 3zM14.5 7.5l2 2-8.5 8.5H6v-2l8.5-8.5zM5 19l-2 2"/></svg>
+            <span>取色</span>
+          </button>
+        </div>
+
+        <div class="tool-divider"></div>
+
+        <div class="zoom-group">
+          <button id="btnUndo" class="icon-btn" title="撤销 (Ctrl+Z)">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 14L4 9l5-5"/><path d="M20 20v-7a4 4 0 0 0-4-4H4"/></svg>
+          </button>
+          <button id="btnZoomOut" class="icon-btn" title="缩小 (-)">−</button>
+          <span id="zoomLabel" class="zoom-label">100%</span>
+          <button id="btnZoomIn" class="icon-btn" title="放大 (+)">+</button>
+          <button id="btnFitAll" class="text-btn" title="查看当前页全部内容 (0)">全览</button>
+        </div>
+      </div>
+
+      <div class="topbar-right">
+        <button id="btnExportPrimary" class="btn btn-primary" title="导出 1 个无损单文件 HTML 发给设计师">导出修改单 (HTML)</button>
+        <div class="export-menu-wrap">
+          <button id="btnExportMenu" class="btn btn-ghost icon-only-more" title="更多">⋯</button>
+          <div id="exportDropdown" class="dropdown hidden">
+            <button id="btnRestoreLast" class="dropdown-item hidden">
+              <strong>恢复上次会话</strong>
+              <span>误关页面时找回上一份内容</span>
+            </button>
+            <button id="btnImportProject" class="dropdown-item">
+              <strong>打开已导出的 HTML 继续编辑</strong>
+              <span>直接选中之前导出的 .html（也兼容 .json）</span>
+            </button>
+            <button id="btnSaveJson" class="dropdown-item">
+              <strong>另存工程备份 (.json)</strong>
+              <span>备用格式（通常只保存 HTML 就够了）</span>
+            </button>
+            <div class="dropdown-sep"></div>
+            <button id="btnClearBoard" class="dropdown-item danger-item">
+              <strong>清空全部页面</strong>
+              <span>移除所有主图、参考图与标注</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <div id="workspace" class="workspace">
+      <!-- Left: Collapsible PPT-Style Main Pages Sidebar -->
+      <aside id="pagesSidebar" class="sidebar-left">
+        <div class="panel-header">
+          <span>页面 (<span id="pageCount">0</span>)</span>
+          <button id="btnAddPageSide" class="btn-mini">+ 新页面</button>
+        </div>
+        <div id="pageList" class="page-list"></div>
+        <div class="sidebar-foot-tip">每张<b>待改主图</b>占 1 页；鼠标放在此栏按 <kbd>Ctrl+V</kbd> 新增主图页，放在白板按 <kbd>Ctrl+V</kbd> 插入参考图。</div>
+      </aside>
+
+      <!-- Center: Current Page's Freeform Whiteboard -->
+      <main id="boardViewport" class="board-viewport">
+        <div id="boardCanvas" class="board-canvas">
+          <div id="boardImagesLayer" class="board-images-layer"></div>
+          <svg id="boardOverlayLayer" class="board-overlay-layer" xmlns="http://www.w3.org/2000/svg"></svg>
+          <div id="boardNotesLayer" class="board-notes-layer"></div>
+        </div>
+
+        <div id="emptyHint" class="empty-hint">
+          <div class="drop-card">
+            <div class="drop-icon">
+              <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6">
+                <rect x="3" y="4" width="18" height="16" rx="2.5" />
+                <circle cx="8.5" cy="9.5" r="1.5" />
+                <path d="M21 15l-4.5-4.5L9 18" />
+              </svg>
+            </div>
+            <h2>添加第一张待改主图或 PDF</h2>
+            <p>左侧像 PPT 一样一页一页管理所有<b>主图</b>（可收起）；<br />每一页都是独立自由白板，可插入<b>归属该页的参考图/配图</b>，用箭头连接并对任意图做标注。</p>
+            <div class="drop-actions">
+              <button id="btnPickInitial" class="btn btn-primary">+ 新建主图页</button>
+              <button id="btnLoadDemo" class="btn btn-ghost">载入演示项目</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Selection Bar -->
+        <div id="selectionBar" class="selection-bar hidden">
+          <span id="selBarInfo">-</span>
+          <button id="btnSelLock" class="sel-btn" title="锁定/解锁图片，防止划选或标注时误触拖动">锁定</button>
+          <button id="btnSelOcr" class="sel-btn sel-accent" title="离线识别图片中英文文字（需通过 启动白板_含图片选字.bat 打开）">提取文字</button>
+          <button id="btnSelSmaller" class="sel-btn" title="单独缩小 20%">缩小</button>
+          <button id="btnSelLarger" class="sel-btn" title="单独放大 20%">放大</button>
+          <button id="btnSelBringFront" class="sel-btn" title="置于顶层">置顶</button>
+          <button id="btnSelSendBack" class="sel-btn" title="置于底层">置底</button>
+          <button id="btnSelPromote" class="sel-btn" title="把这张参考图拆成独立的左侧主图页">转为独立页</button>
+          <button id="btnSelDemote" class="sel-btn" title="把这张主图页合并回上一页，作为该页的参考图">改为参考图</button>
+          <button id="btnSelDownload" class="sel-btn" title="下载未压缩原件">下载原件</button>
+          <button id="btnSelDelete" class="sel-btn sel-danger" title="删除 (Delete)">删除</button>
+        </div>
+
+        <!-- Text Selection Popover -->
+        <div id="textPickPopover" class="text-pick-popover hidden">
+          <button id="btnCopyPickedText" class="sel-btn">复制文字</button>
+          <button id="btnMakeAnnoFromText" class="sel-btn sel-accent">+ 填入新修改卡</button>
+        </div>
+
+        <div id="dragOverlay" class="drag-overlay hidden">松开即可无损插入当前页（作为参考/配图，不新增页面）</div>
+        <div class="board-tip"><span id="currentPageChip">未建页</span> · 滚轮平移 · <kbd>Ctrl</kbd>+滚轮缩放 · <kbd>Ctrl+V</kbd> 贴图至当前页 · <kbd>Ctrl+Z</kbd> 撤销</div>
+      </main>
+
+      <!-- Right: Current Page's Revision Cards (1.文案 → 2.说明 → 3.参考图) -->
+      <aside class="sidebar-right">
+        <div class="panel-header">
+          <span>当前页修改 (<span id="annoCount">0</span>)</span>
+          <span class="panel-sub-tip">1.文案 → 2.说明 → 3.参考图</span>
+        </div>
+        <div id="annoList" class="anno-list"></div>
+        <div class="right-footer">
+          <button id="btnPaletteToggle" class="btn-mini full-width" style="padding:5px;">展开/收起常用色板</button>
+          <div id="paletteDrawer" class="palette-drawer hidden" style="margin-top:6px;">
+            <div id="paletteList" class="palette-grid"></div>
+            <button id="btnAddPaletteColor" class="btn-mini full-width">+ 添加色值</button>
+          </div>
+        </div>
+      </aside>
+    </div>
+  </div>
+
+  <!-- Hidden file inputs -->
+  <input id="fileInputPages" type="file" accept="image/*,.pdf,application/pdf" multiple hidden />
+  <input id="fileInputBoardRef" type="file" accept="image/*,.pdf,application/pdf" multiple hidden />
+  <input id="fileInputCardRef" type="file" accept="image/*" multiple hidden />
+  <input id="fileInputProject" type="file" accept=".html,.htm,.json,text/html,application/json" hidden />
+
+  <!-- Color Modal -->
+  <div id="colorModal" class="modal hidden">
+    <div class="modal-card">
+      <h3>添加常用色</h3>
+      <div class="modal-row">
+        <input id="modalColorPicker" type="color" value="#005BAC" />
+        <input id="modalColorHex" type="text" value="#005BAC" placeholder="#005BAC" />
+      </div>
+      <input id="modalColorLabel" type="text" placeholder="备注，如：品牌主蓝" />
+      <div class="modal-actions">
+        <button id="btnCancelColor" class="btn btn-ghost">取消</button>
+        <button id="btnSaveColor" class="btn btn-primary">添加</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Lightbox -->
+  <div id="lightbox" class="lightbox hidden">
+    <div class="lightbox-inner">
+      <div class="lightbox-bar">
+        <span id="lightboxTitle">-</span>
+        <div class="lightbox-actions">
+          <button id="btnLightboxDownload" class="btn btn-primary">下载无损原图</button>
+          <button id="btnLightboxClose" class="btn btn-ghost">关闭</button>
+        </div>
+      </div>
+      <img id="lightboxImg" alt="原图预览" />
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="lib/pdf.min.js"></script>
+  <script src="exporters.js?v=21"></script>
+  <script src="app.js?v=21"></script>
+</body>
+</html>
