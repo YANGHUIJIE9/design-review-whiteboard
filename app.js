@@ -133,7 +133,7 @@
     ocrAvailable: false,
     exportDir: '',
     exportDirHandle: null,
-    keepOnReload: true,
+    keepOnReload: false,
     dirty: false,
     lastZone: 'board', // 'pages' | 'board' | 'card'
   };
@@ -2022,7 +2022,7 @@
       state.exportDirHandle = savedHandle;
     }
     const savedKeep = await loadPref('keepOnReload');
-    state.keepOnReload = savedKeep === null ? true : Boolean(savedKeep);
+    state.keepOnReload = savedKeep === null ? false : Boolean(savedKeep);
     updateExportDirHint();
     updateRestorePrefUI();
     detectOcrBridge().then((ok) => {

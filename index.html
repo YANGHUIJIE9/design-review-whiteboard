@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>设计修改白板（多页父子关联 · 无损单文件版）</title>
-  <link rel="stylesheet" href="styles.css?v=24" />
+  <link rel="stylesheet" href="styles.css?v=25" />
 </head>
 <body>
   <div id="app" class="app-shell">
@@ -92,9 +92,9 @@
             <label class="dropdown-item dropdown-toggle-row" title="勾选后刷新/重开保留上次画面；取消则每次打开为空白">
               <div>
                 <strong>重开/刷新保留上次页面</strong>
-                <span id="restorePrefHint">当前：保留（取消后重开为空白）</span>
+                <span id="restorePrefHint">当前：重开为空白（可用“恢复上次会话”）</span>
               </div>
-              <input id="chkKeepOnReload" type="checkbox" checked />
+              <input id="chkKeepOnReload" type="checkbox" />
             </label>
             <button id="btnRestoreLast" class="dropdown-item hidden">
               <strong>恢复上次会话</strong>
@@ -237,7 +237,7 @@
   <div id="toast" class="toast hidden"></div>
 
   <script src="lib/pdf.min.js"></script>
-  <script src="exporters.js?v=24"></script>
-  <script src="app.js?v=24"></script>
+  <script src="exporters.js?v=25"></script>
+  <script src="app.js?v=25"></script>
 </body>
 </html>
