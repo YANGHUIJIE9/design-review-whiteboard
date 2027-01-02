@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>设计修改白板（多页父子关联 · 无损单文件版）</title>
-  <link rel="stylesheet" href="styles.css?v=21" />
+  <link rel="stylesheet" href="styles.css?v=24" />
 </head>
 <body>
   <div id="app" class="app-shell">
@@ -76,10 +76,26 @@
       </div>
 
       <div class="topbar-right">
-        <button id="btnExportPrimary" class="btn btn-primary" title="导出 1 个无损单文件 HTML 发给设计师">导出修改单 (HTML)</button>
+        <button id="btnExportPrimary" class="btn btn-primary" title="导出 1 个无损单文件 HTML">导出修改单 (HTML)</button>
+        <button id="btnOpenDirTop" class="icon-btn" title="一键打开 HTML 保存文件夹">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>
+          </svg>
+        </button>
         <div class="export-menu-wrap">
           <button id="btnExportMenu" class="btn btn-ghost icon-only-more" title="更多">⋯</button>
           <div id="exportDropdown" class="dropdown hidden">
+            <button id="btnSetExportDir" class="dropdown-item">
+              <strong>设置默认导出文件夹</strong>
+              <span id="exportDirHint">未设置（默认浏览器下载）</span>
+            </button>
+            <label class="dropdown-item dropdown-toggle-row" title="勾选后刷新/重开保留上次画面；取消则每次打开为空白">
+              <div>
+                <strong>重开/刷新保留上次页面</strong>
+                <span id="restorePrefHint">当前：保留（取消后重开为空白）</span>
+              </div>
+              <input id="chkKeepOnReload" type="checkbox" checked />
+            </label>
             <button id="btnRestoreLast" class="dropdown-item hidden">
               <strong>恢复上次会话</strong>
               <span>误关页面时找回上一份内容</span>
@@ -221,7 +237,7 @@
   <div id="toast" class="toast hidden"></div>
 
   <script src="lib/pdf.min.js"></script>
-  <script src="exporters.js?v=21"></script>
-  <script src="app.js?v=21"></script>
+  <script src="exporters.js?v=24"></script>
+  <script src="app.js?v=24"></script>
 </body>
 </html>

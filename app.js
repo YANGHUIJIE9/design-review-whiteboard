@@ -131,6 +131,9 @@
     lastPickedText: '',
     lastPickedRect: null,
     ocrAvailable: false,
+    exportDir: '',
+    exportDirHandle: null,
+    keepOnReload: true,
     dirty: false,
     lastZone: 'board', // 'pages' | 'board' | 'card'
   };
@@ -146,14 +149,16 @@
   function flushSave() {
     clearTimeout(saveTimer);
     if (state.pages.length > 0) saveToDB(serializeProject());
+    else clearDB();
   }
 
   function scheduleSave() {
     state.dirty = state.pages.length > 0;
-    setSaveBadge(state.dirty ? '未导出（刷新保留）' : '已就绪', !state.dirty);
+    setSaveBadge(state.dirty ? (state.keepOnReload ? '未导出（刷新保留）' : '未导出（关闭会提醒）') : '已就绪', !state.dirty);
     clearTimeout(saveTimer);
     saveTimer = setTimeout(() => {
       if (state.pages.length > 0) saveToDB(serializeProject());
+      else clearDB();
     }, 300);
   }
 
@@ -533,6 +538,85 @@
     return null;
   }
 
+  /* ---------- Export Directory Persistence (separate prefs DB) ---------- */
+  const PREFS_DB = 'DesignWhiteboardPrefs_v1';
+  const PREFS_STORE = 'prefs';
+  function openPrefsDB() {
+    return new Promise((resolve, reject) => {
+      if (!window.indexedDB) return reject(new Error('no idb'));
+      const req = indexedDB.open(PREFS_DB, 1);
+      req.onupgradeneeded = () => {
+        if (!req.result.objectStoreNames.contains(PREFS_STORE)) req.result.createObjectStore(PREFS_STORE);
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+  }
+  async function savePref(k, v) {
+    try {
+      const db = await openPrefsDB();
+      await new Promise((res, rej) => {
+        const tx = db.transaction(PREFS_STORE, 'readwrite');
+        tx.objectStore(PREFS_STORE).put(v, k);
+        tx.oncomplete = res;
+        tx.onerror = () => rej(tx.error);
+      });
+    } catch {}
+  }
+  async function loadPref(k) {
+    try {
+      const db = await openPrefsDB();
+      return await new Promise((res, rej) => {
+        const tx = db.transaction(PREFS_STORE, 'readonly');
+        const req = tx.objectStore(PREFS_STORE).get(k);
+        req.onsuccess = () => res(req.result || null);
+        req.onerror = () => rej(req.error);
+      });
+    } catch { return null; }
+  }
+  function updateExportDirHint() {
+    const el = $('exportDirHint');
+    const topBtn = $('btnOpenDirTop');
+    if (el) {
+      if (state.exportDir) {
+        el.textContent = `本地直存：${state.exportDir}`;
+      } else if (state.exportDirHandle?.name) {
+        el.textContent = `浏览器授权目录：${state.exportDirHandle.name}`;
+      } else {
+        el.textContent = '未设置（默认浏览器下载）';
+      }
+    }
+    if (topBtn) {
+      topBtn.title = state.exportDir ? `一键打开保存文件夹：${state.exportDir}` : '一键打开 HTML 保存文件夹（需启动本地服务）';
+    }
+  }
+
+  function updateRestorePrefUI() {
+    const chk = $('chkKeepOnReload');
+    const hint = $('restorePrefHint');
+    if (chk) chk.checked = Boolean(state.keepOnReload);
+    if (hint) hint.textContent = state.keepOnReload ? '当前：保留（取消后重开为空白）' : '当前：重开为空白（可用“恢复上次会话”）';
+  }
+
+  async function openExportFolder() {
+    if (!state.exportDir) await detectOcrBridge();
+    if (!state.exportDir) {
+      toast('未检测到本地直存目录：请先双击新版「启动白板_含图片选字.bat」并保持黑窗口开启');
+      return;
+    }
+    try {
+      const r = await fetch(`${OCR_BASE}/api/open-export-dir`, { method: 'POST' });
+      const data = await r.json();
+      if (r.ok && data?.ok) {
+        toast(`已打开：${data.exportDir}`);
+      } else {
+        toast(`打开失败：${data?.error || r.status}`);
+      }
+    } catch {
+      toast('连接本地服务失败，请确认「启动白板_含图片选字.bat」黑窗口已开启');
+    }
+  }
+
   /* ---------- OCR Bridge (Local Dual Bilingual Windows OCR) ---------- */
   const OCR_BASE = location.protocol.startsWith('http') ? '' : 'http://127.0.0.1:18427';
 
@@ -556,6 +640,10 @@
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       const d = await r.json();
       state.ocrAvailable = Boolean(d && d.ok);
+      if (d && typeof d.exportDir === 'string') {
+        state.exportDir = d.exportDir;
+        updateExportDirHint();
+      }
       updateOcrBadge(state.ocrAvailable, Array.isArray(d?.langs) ? d.langs : []);
     } catch {
       state.ocrAvailable = false;
@@ -1708,13 +1796,82 @@
       else insertRefImagesToCurrentPage(files, null, 'paste');
     });
 
-    // Export single self-contained HTML
-    $('btnExportPrimary').addEventListener('click', () => {
+    // Export single self-contained HTML (prefer direct save to configured folder!)
+    $('btnExportPrimary').addEventListener('click', async () => {
       if (!state.pages.length) return toast('请先添加至少一张主图页面');
-      const fname = window.WhiteboardExporter.exportSingleHtml(serializeProject(), KIND_META);
+      const proj = serializeProject();
+      const html = window.WhiteboardExporter.buildSingleHtml(proj, KIND_META);
+      const fname = window.WhiteboardExporter.buildSmartFilename(proj, 'html');
+
+      // 1) Local server direct save (local-config.json exportDir) — zero browser save dialog!
+      if (!state.exportDir) await detectOcrBridge();
+      if (state.exportDir) {
+        try {
+          const r = await fetch(`${OCR_BASE}/api/save-html?name=${encodeURIComponent(fname)}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'text/html; charset=utf-8' },
+            body: html,
+          });
+          const data = await r.json();
+          if (r.ok && data && data.ok) {
+            state.dirty = false;
+            setSaveBadge('已直存到指定文件夹', true);
+            toast(`已保存到：${data.savedPath || (state.exportDir + '\\' + fname)}`);
+            return;
+          }
+          toast(`直存失败（${data?.error || r.status}），改为浏览器下载`);
+        } catch (err) {
+          toast(`未连上本地保存服务，改为浏览器下载`);
+        }
+      }
+
+      // 2) Pure-browser File System Access API directory handle
+      if (state.exportDirHandle) {
+        try {
+          const perm = await state.exportDirHandle.queryPermission({ mode: 'readwrite' });
+          const granted = perm === 'granted' ? true : (await state.exportDirHandle.requestPermission({ mode: 'readwrite' })) === 'granted';
+          if (granted) {
+            const fh = await state.exportDirHandle.getFileHandle(fname, { create: true });
+            const w = await fh.createWritable();
+            await w.write(new Blob([html], { type: 'text/html;charset=utf-8' }));
+            await w.close();
+            state.dirty = false;
+            setSaveBadge(`已存入 ${state.exportDirHandle.name}`, true);
+            toast(`已保存到文件夹「${state.exportDirHandle.name}」：${fname}`);
+            return;
+          }
+        } catch {}
+      }
+
+      // 3) Fallback: normal browser download
+      const url = URL.createObjectURL(new Blob([html], { type: 'text/html;charset=utf-8' }));
+      const a = document.createElement('a'); a.href = url; a.download = fname;
+      document.body.appendChild(a); a.click();
+      setTimeout(() => { a.remove(); URL.revokeObjectURL(url); }, 600);
       state.dirty = false;
-      setSaveBadge('已导出 HTML', true);
-      toast(`已导出：${fname}`);
+      setSaveBadge('已导出 HTML（下载目录）', true);
+      toast(`已导出到默认下载目录：${fname}`);
+    });
+
+    $('btnOpenDirTop')?.addEventListener('click', openExportFolder);
+    $('chkKeepOnReload')?.addEventListener('change', async (e) => {
+      state.keepOnReload = Boolean(e.target.checked);
+      await savePref('keepOnReload', state.keepOnReload);
+      updateRestorePrefUI();
+      toast(state.keepOnReload ? '已设为：刷新/重开保留上次页面' : '已设为：重开为空白（仍可在 ⋯ 恢复上次会话）');
+    });
+    $('btnSetExportDir')?.addEventListener('click', async () => {
+      if (!window.showDirectoryPicker) {
+        toast('当前浏览器不支持选目录直存，请使用 Edge/Chrome 或运行 启动白板_含图片选字.bat');
+        return;
+      }
+      try {
+        const handle = await window.showDirectoryPicker({ mode: 'readwrite' });
+        state.exportDirHandle = handle;
+        await savePref('exportDirHandle', handle);
+        updateExportDirHint();
+        toast(`已设置默认导出文件夹：${handle.name}`);
+      } catch {}
     });
 
     const expDrop = $('exportDropdown');
@@ -1860,19 +2017,27 @@
 
   async function boot() {
     initEvents();
+    const savedHandle = await loadPref('exportDirHandle');
+    if (savedHandle) {
+      state.exportDirHandle = savedHandle;
+    }
+    const savedKeep = await loadPref('keepOnReload');
+    state.keepOnReload = savedKeep === null ? true : Boolean(savedKeep);
+    updateExportDirHint();
+    updateRestorePrefUI();
     detectOcrBridge().then((ok) => {
-      if (ok) toast('已连接本机离线 OCR，图片和 PDF 都可直接「选字 (S)」');
+      if (ok) toast(state.exportDir ? '已连接离线 OCR 与默认导出目录' : '已连接本机离线 OCR，图片和 PDF 都可直接「选字 (S)」');
     });
-    // Preserve current session across F5 / Ctrl+F5 refreshes!
-    // Users can start fresh anytime via ⋯ -> 清空全部页面.
     const saved = await loadFromDB();
-    if (saved && Array.isArray(saved.pages) && saved.pages.length) {
+    const hasSaved = Boolean(saved && Array.isArray(saved.pages) && saved.pages.length);
+    if (state.keepOnReload && hasSaved) {
       hydrateProject(saved);
       $('btnRestoreLast').classList.add('hidden');
       setSaveBadge('已保留当前内容', true);
     } else {
       renderAll();
-      setSaveBadge('已就绪', true);
+      if (hasSaved) $('btnRestoreLast').classList.remove('hidden');
+      setSaveBadge(state.keepOnReload ? '已就绪' : '空白启动 · 已就绪', true);
     }
   }
 

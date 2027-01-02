@@ -124,6 +124,11 @@ button, input, select, textarea { font-family: inherit; font-size: inherit; }
 .dropdown-item:hover { background: var(--primary-soft); }
 .dropdown-item strong { font-size: 12.5px; }
 .dropdown-item span { font-size: 11px; color: var(--text-muted); }
+.dropdown-toggle-row {
+  flex-direction: row !important; align-items: center; justify-content: space-between; gap: 8px;
+}
+.dropdown-toggle-row > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.dropdown-toggle-row input[type="checkbox"] { width: 15px; height: 15px; cursor: pointer; flex-shrink: 0; }
 .danger-item:hover { background: var(--danger-soft); color: var(--danger); }
 .dropdown-sep { height: 1px; background: var(--border); margin: 4px; }
 
@@ -173,11 +178,11 @@ button, input, select, textarea { font-family: inherit; font-size: inherit; }
 }
 .page-del-btn {
   position: absolute; top: 7px; right: 7px; border: none;
-  background: rgba(15, 23, 42, 0.72); color: #fff; width: 19px; height: 19px;
-  border-radius: 50%; cursor: pointer; font-size: 12px; display: none;
-  align-items: center; justify-content: center;
+  background: rgba(15, 23, 42, 0.65); color: #fff; width: 19px; height: 19px;
+  border-radius: 50%; cursor: pointer; font-size: 12px; display: flex;
+  align-items: center; justify-content: center; opacity: 0.45; transition: 0.12s;
 }
-.page-card:hover .page-del-btn { display: flex; }
+.page-card:hover .page-del-btn { opacity: 1; background: rgba(220, 38, 38, 0.9); }
 .sidebar-foot-tip {
   padding: 8px 10px; border-top: 1px solid var(--border); font-size: 10.5px;
   color: var(--text-muted); line-height: 1.4; background: var(--surface-alt); flex-shrink: 0;

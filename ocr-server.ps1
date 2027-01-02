@@ -51,6 +51,30 @@ if (-not $zhEngine -and -not $enEngine) {
 $jsSer = New-Object System.Web.Script.Serialization.JavaScriptSerializer
 $jsSer.MaxJsonLength = [int]::MaxValue
 
+$localConfigPath = [System.IO.Path]::Combine($Root, 'local-config.json')
+function Get-ExportDir {
+  if ($env:WB_EXPORT_DIR -and $env:WB_EXPORT_DIR.Trim()) { return $env:WB_EXPORT_DIR.Trim() }
+  if (Test-Path $localConfigPath -PathType Leaf) {
+    try {
+      $cfgText = [System.IO.File]::ReadAllText($localConfigPath, [System.Text.Encoding]::UTF8)
+      $cfg = $jsSer.DeserializeObject($cfgText)
+      if ($cfg -and $cfg.ContainsKey('exportDir') -and $cfg['exportDir']) {
+        return ([string]$cfg['exportDir']).Trim()
+      }
+    } catch {}
+  }
+  return ''
+}
+
+function Sanitize-FileName([string]$name) {
+  if (-not $name) { return 'design-review.html' }
+  $base = [System.IO.Path]::GetFileName($name)
+  $base = [regex]::Replace($base, '[<>:"/\\|?*\x00-\x1f]', '_').Trim()
+  if (-not $base) { $base = 'design-review.html' }
+  if ($base -notmatch '\.html?$') { $base = "$base.html" }
+  return $base
+}
+
 function Clean-OcrText([string]$s) {
   if (-not $s) { return '' }
   $cjk = '[\u4e00-\u9fff\u3000-\u303f\uff00-\uffef]'
@@ -296,11 +320,13 @@ try {
   exit 0
 }
 
+$exportDirInit = Get-ExportDir
 Write-Host "==========================================================" -ForegroundColor Cyan
 Write-Host "  Design Review Whiteboard - Offline Bilingual OCR Ready" -ForegroundColor Green
 Write-Host "  URL:   $prefix" -ForegroundColor White
 Write-Host "  Langs: $($availableLangs -join ', ')" -ForegroundColor Yellow
 Write-Host "  MaxDim: $maxDim px (auto-slice above $safeMaxDim px)" -ForegroundColor Gray
+if ($exportDirInit) { Write-Host "  ExportDir: $exportDirInit" -ForegroundColor Magenta }
 Write-Host "  Keep this window open while using image text OCR." -ForegroundColor Gray
 Write-Host "==========================================================" -ForegroundColor Cyan
 
@@ -320,7 +346,7 @@ try {
       # CORS + Private Network Access headers so even file:// tabs can call 127.0.0.1 OCR
       try {
         $res.Headers.Add('Access-Control-Allow-Origin', '*')
-        $res.Headers.Add('Access-Control-Allow-Headers', 'Content-Type')
+        $res.Headers.Add('Access-Control-Allow-Headers', 'Content-Type, X-Filename')
         $res.Headers.Add('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
         $res.Headers.Add('Access-Control-Allow-Private-Network', 'true')
         $res.Headers.Add('Cache-Control', 'no-store')
@@ -334,8 +360,67 @@ try {
       $path = $req.Url.AbsolutePath
 
       if ($path -eq '/api/ocr/ping') {
-        $json = '{"ok":true,"engine":"windows-ocr","langs":' + (Format-StringArray $availableLangs) + '}'
+        $expDir = Get-ExportDir
+        $json = '{"ok":true,"engine":"windows-ocr","langs":' + (Format-StringArray $availableLangs) + ',"exportDir":' + (Esc-Json $expDir) + '}'
         Send-Bytes $res 200 'application/json; charset=utf-8' ([System.Text.Encoding]::UTF8.GetBytes($json))
+      }
+      elseif ($path -eq '/api/export-info') {
+        $expDir = Get-ExportDir
+        $json = '{"ok":true,"exportDir":' + (Esc-Json $expDir) + '}'
+        Send-Bytes $res 200 'application/json; charset=utf-8' ([System.Text.Encoding]::UTF8.GetBytes($json))
+      }
+      elseif ($path -eq '/api/save-html' -and $req.HttpMethod -eq 'POST') {
+        $expDir = Get-ExportDir
+        if (-not $expDir) {
+          $errJson = '{"ok":false,"error":"No exportDir configured in local-config.json"}'
+          Send-Bytes $res 400 'application/json; charset=utf-8' ([System.Text.Encoding]::UTF8.GetBytes($errJson))
+        } else {
+          $ms = New-Object System.IO.MemoryStream
+          $req.InputStream.CopyTo($ms)
+          $rawHtmlBytes = $ms.ToArray()
+          $ms.Dispose()
+          if (-not $rawHtmlBytes -or $rawHtmlBytes.Length -lt 10) { throw 'Empty HTML payload' }
+
+          $reqName = $req.QueryString['name']
+          if (-not $reqName) { $reqName = $req.Headers['X-Filename'] }
+          $safeName = Sanitize-FileName $reqName
+
+          if (-not (Test-Path $expDir)) {
+            New-Item -ItemType Directory -Path $expDir -Force | Out-Null
+          }
+          $expRoot = [System.IO.Path]::GetFullPath($expDir)
+          $targetPath = [System.IO.Path]::GetFullPath([System.IO.Path]::Combine($expRoot, $safeName))
+          if (-not $targetPath.StartsWith($expRoot, [System.StringComparison]::OrdinalIgnoreCase)) {
+            throw 'Invalid target filename'
+          }
+          if (Test-Path $targetPath) {
+            $stem = [System.IO.Path]::GetFileNameWithoutExtension($safeName)
+            $ext = [System.IO.Path]::GetExtension($safeName)
+            $stamp = (Get-Date).ToString('HHmmss')
+            $safeName = "${stem}_${stamp}${ext}"
+            $targetPath = [System.IO.Path]::Combine($expRoot, $safeName)
+          }
+          [System.IO.File]::WriteAllBytes($targetPath, $rawHtmlBytes)
+          Write-Host ("[SAVE] " + [math]::Round($rawHtmlBytes.Length / 1KB, 1) + " KB -> $targetPath") -ForegroundColor Cyan
+          $okJson = '{"ok":true,"filename":' + (Esc-Json $safeName) + ',"savedPath":' + (Esc-Json $targetPath) + '}'
+          Send-Bytes $res 200 'application/json; charset=utf-8' ([System.Text.Encoding]::UTF8.GetBytes($okJson))
+        }
+      }
+      elseif ($path -eq '/api/open-export-dir' -and $req.HttpMethod -eq 'POST') {
+        $expDir = Get-ExportDir
+        if (-not $expDir) {
+          $errJson = '{"ok":false,"error":"No exportDir configured in local-config.json"}'
+          Send-Bytes $res 400 'application/json; charset=utf-8' ([System.Text.Encoding]::UTF8.GetBytes($errJson))
+        } else {
+          if (-not (Test-Path $expDir)) {
+            New-Item -ItemType Directory -Path $expDir -Force | Out-Null
+          }
+          $expRoot = [System.IO.Path]::GetFullPath($expDir)
+          Start-Process -FilePath 'explorer.exe' -ArgumentList ('"' + $expRoot + '"')
+          Write-Host ("[OPEN] $expRoot") -ForegroundColor Cyan
+          $okJson = '{"ok":true,"exportDir":' + (Esc-Json $expRoot) + '}'
+          Send-Bytes $res 200 'application/json; charset=utf-8' ([System.Text.Encoding]::UTF8.GetBytes($okJson))
+        }
       }
       elseif ($path -eq '/api/ocr' -and $req.HttpMethod -eq 'POST') {
         $sw = [System.Diagnostics.Stopwatch]::StartNew()
